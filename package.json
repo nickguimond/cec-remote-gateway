@@ -1,0 +1,19 @@
+{
+  "name": "cec-remote-gateway",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "stop": "pkill node",
+    "test": "node --test lib/*.test.mjs",
+    "t": "CEC_VERBOSE=1 node server.mjs",
+    "active": "curl -sS -X POST http://localhost:8080/cec/command -H 'Content-Type: application/json' -d '{\"command\":\"as\"}'",
+    "inactive": "curl -sS -X POST http://localhost:8080/cec/command -H 'Content-Type: application/json' -d '{\"command\":\"is\"}'",
+    "inactiveStandby": "curl -sS -X POST http://localhost:8080/cec/command -H 'Content-Type: application/json' -d '{\"command\":\"is\"}' && sleep 0.5 && curl -sS -X POST http://localhost:8080/cec/command -H 'Content-Type: application/json' -d '{\"command\":\"standby\"}'",
+    "startChrome": "DISPLAY=:0 chromium --password-store=basic --user-data-dir=$HOME/.local/share/chromium-cec --disable-background-networking --disable-sync --disable-session-crashed-bubble --hide-crash-restore-bubble --disable-infobars --no-first-run --app=http://localhost:8080 --start-fullscreen",
+    "stopChrome": "pkill chromium"
+  },
+  "dependencies": {
+    "ws": "8.20.0"
+  }
+}

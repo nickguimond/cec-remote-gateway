@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CEC Remote Gateway</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Barlow:wght@300;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:        #0a0c0f;
+    --panel:     #111418;
+    --border:    #1e2530;
+    --active:    #00e5ff;
+    --active-dim:#003d47;
+    --warn:      #ff6b35;
+    --muted:     #3a4556;
+    --text:      #c8d6e5;
+    --text-dim:  #4a5a6e;
+    --mono:      'Share Tech Mono', monospace;
+    --sans:      'Barlow', sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-weight: 300;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 40px 20px;
+    overflow-x: hidden;
+  }
+
+  /* Scanline overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.07) 2px,
+      rgba(0,0,0,0.07) 4px
+    );
+    pointer-events: none;
+    z-index: 100;
+  }
+
+  header {
+    width: 100%;
+    max-width: 700px;
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+    margin-bottom: 36px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 16px;
+  }
+
+  header h1 {
+    font-family: var(--mono);
+    font-size: 1.1rem;
+    color: var(--active);
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+  }
+
+  header span {
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    color: var(--text-dim);
+    letter-spacing: 0.1em;
+  }
+
+  #status-bar {
+    width: 100%;
+    max-width: 700px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 32px;
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+  }
+
+  #status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--muted);
+    flex-shrink: 0;
+    transition: background 0.3s, box-shadow 0.3s;
+  }
+  #status-dot.connected {
+    background: var(--active);
+    box-shadow: 0 0 8px var(--active);
+  }
+  #status-dot.error {
+    background: var(--warn);
+    box-shadow: 0 0 8px var(--warn);
+  }
+
+  #status-text { color: var(--text-dim); }
+
+  /* Main grid */
+  .grid {
+    width: 100%;
+    max-width: 700px;
+    display: grid;
+    grid-template-columns: 1fr 200px;
+    gap: 20px;
+  }
+
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 20px;
+  }
+
+  .panel-label {
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    margin-bottom: 16px;
+  }
+
+  /* D-Pad */
+  .dpad-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 20px;
+  }
+
+  .dpad {
+    display: grid;
+    grid-template-areas:
+      ". up ."
+      "left select right"
+      ". down .";
+    grid-template-columns: 52px 52px 52px;
+    grid-template-rows: 52px 52px 52px;
+    gap: 4px;
+  }
+
+  .dpad-btn {
+    background: #161b22;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--mono);
+    font-size: 0.6rem;
+    color: var(--text-dim);
+    letter-spacing: 0.08em;
+    transition: background 0.08s, border-color 0.08s, color 0.08s, box-shadow 0.08s;
+    user-select: none;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .dpad-btn svg { opacity: 0.4; transition: opacity 0.08s; }
+
+  .dpad-btn[data-key="up"]     { grid-area: up; }
+  .dpad-btn[data-key="down"]   { grid-area: down; }
+  .dpad-btn[data-key="left"]   { grid-area: left; }
+  .dpad-btn[data-key="right"]  { grid-area: right; }
+  .dpad-btn[data-key="select"] { grid-area: select; border-radius: 50%; }
+
+  .dpad-btn.lit {
+    background: var(--active-dim);
+    border-color: var(--active);
+    color: var(--active);
+    box-shadow: 0 0 12px rgba(0,229,255,0.2);
+  }
+  .dpad-btn.lit svg { opacity: 1; }
+
+  /* Extra keys row */
+  .extra-keys {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .key-pill {
+    background: #161b22;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    padding: 6px 12px;
+    font-family: var(--mono);
+    font-size: 0.62rem;
+    color: var(--text-dim);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    transition: background 0.08s, border-color 0.08s, color 0.08s, box-shadow 0.08s;
+  }
+
+  .key-pill.lit {
+    background: var(--active-dim);
+    border-color: var(--active);
+    color: var(--active);
+    box-shadow: 0 0 10px rgba(0,229,255,0.15);
+  }
+
+  .key-pill.captured-code {
+    border-color: var(--warn);
+    color: var(--warn);
+  }
+
+  /* Log panel */
+  .log-panel {
+    grid-column: 1 / -1;
+  }
+
+  #log {
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    line-height: 1.8;
+    color: var(--text-dim);
+    height: 180px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column-reverse;
+  }
+
+  #log::-webkit-scrollbar { width: 4px; }
+  #log::-webkit-scrollbar-track { background: transparent; }
+  #log::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  .log-entry {
+    display: flex;
+    gap: 12px;
+    padding: 2px 0;
+    border-bottom: 1px solid rgba(30,37,48,0.5);
+    animation: fadeIn 0.2s ease;
+  }
+
+  .log-entry.new { color: var(--active); }
+
+  .log-time { color: var(--text-dim); flex-shrink: 0; }
+  .log-key  { color: inherit; flex: 1; }
+  .log-raw  { color: var(--muted); font-size: 0.62rem; }
+
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(-4px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Last key display */
+  #last-key {
+    font-family: var(--mono);
+    font-size: 2.2rem;
+    color: var(--active);
+    letter-spacing: 0.1em;
+    text-align: center;
+    min-height: 2.8rem;
+    text-transform: uppercase;
+    text-shadow: 0 0 20px rgba(0,229,255,0.4);
+    animation: none;
+  }
+
+  #last-key.flash {
+    animation: flash 0.4s ease;
+  }
+
+  @keyframes flash {
+    0%   { opacity: 1; transform: scale(1.08); }
+    100% { opacity: 1; transform: scale(1); }
+  }
+
+  #counter {
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    color: var(--text-dim);
+    text-align: center;
+    letter-spacing: 0.1em;
+    margin-top: 4px;
+  }
+
+  .coverage-hint {
+    font-family: var(--sans);
+    font-size: 0.72rem;
+    color: var(--text-dim);
+    margin-bottom: 12px;
+    line-height: 1.45;
+  }
+
+  .coverage-hint code,
+  .coverage-hint kbd {
+    font-family: var(--mono);
+    font-size: 0.68rem;
+    color: var(--text);
+  }
+
+  .coverage-hint kbd {
+    padding: 1px 5px;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    background: #161b22;
+  }
+
+  #coverage-summary {
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    color: var(--active);
+    letter-spacing: 0.08em;
+    margin-bottom: 12px;
+  }
+
+  .coverage-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    justify-content: center;
+  }
+
+  .coverage-chip {
+    background: #161b22;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    padding: 6px 10px;
+    font-family: var(--mono);
+    font-size: 0.58rem;
+    color: var(--text-dim);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+  }
+
+  .coverage-chip.seen {
+    background: var(--active-dim);
+    border-color: var(--active);
+    color: var(--active);
+  }
+
+  .unknown-label {
+    font-family: var(--mono);
+    font-size: 0.58rem;
+    color: var(--warn);
+    letter-spacing: 0.1em;
+    margin: 14px 0 8px;
+    text-transform: uppercase;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>CEC Remote Gateway</h1>
+  <span>HDMI-CEC remote events → WebSocket</span>
+</header>
+
+<div id="status-bar">
+  <div id="status-dot"></div>
+  <span id="status-text">connecting to ws://localhost:8080 ...</span>
+</div>
+
+<div class="grid">
+
+  <!-- D-Pad panel -->
+  <div class="panel">
+    <div class="panel-label">Remote keys</div>
+    <div class="dpad-wrap">
+      <div class="dpad">
+        <div class="dpad-btn" data-key="up">
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+            <path d="M7 2L12 10H2L7 2Z" fill="currentColor"/>
+          </svg>
+        </div>
+        <div class="dpad-btn" data-key="left">
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+            <path d="M2 7L10 2V12L2 7Z" fill="currentColor"/>
+          </svg>
+        </div>
+        <div class="dpad-btn" data-key="select">OK</div>
+        <div class="dpad-btn" data-key="right">
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+            <path d="M12 7L4 2V12L12 7Z" fill="currentColor"/>
+          </svg>
+        </div>
+        <div class="dpad-btn" data-key="down">
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+            <path d="M7 12L2 4H12L7 12Z" fill="currentColor"/>
+          </svg>
+        </div>
+      </div>
+
+      <div class="extra-keys">
+        <div class="key-pill" data-key="back">back</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Last key panel -->
+  <div class="panel" style="display:flex;flex-direction:column;justify-content:center;gap:8px;">
+    <div class="panel-label">Last Key</div>
+    <div id="last-key">—</div>
+    <div id="counter">0 events</div>
+  </div>
+
+  <!-- Log panel -->
+  <div class="panel log-panel">
+    <div class="panel-label" style="display:flex;justify-content:space-between;">
+      <span>Event Log</span>
+      <span id="clear-log" style="cursor:pointer;color:var(--warn);font-size:0.6rem;letter-spacing:0.1em;">CLEAR</span>
+    </div>
+    <div id="log"><div class="log-entry"><span class="log-time">--:--:--</span><span class="log-key" style="color:var(--text-dim)">waiting for events...</span></div></div>
+  </div>
+
+  <div class="panel log-panel">
+    <div class="panel-label">Button coverage</div>
+    <p class="coverage-hint">Each chip turns on when that key has been received at least once. Unmapped CEC user-control codes appear below as <code>code_xx</code>—add them on the server if you want a friendly name. Without a Pi: use arrow keys, <kbd>Enter</kbd> (select), <kbd>Delete</kbd> or <kbd>Backspace</kbd> (back—the key labeled Delete on many Macs sends Backspace).</p>
+    <div id="coverage-summary">0 / 0 seen</div>
+    <div id="coverage-grid" class="coverage-grid"></div>
+    <div class="unknown-label">Unmapped codes</div>
+    <div id="unknown-pills" class="extra-keys"></div>
+  </div>
+
+</div>
+
+<script type="module">
+  import { startRemoteKeyWebSocket } from '/client/cec-remote-gateway-client.mjs';
+
+  const keyAliases = {
+    return: 'back',
+    enter: 'select',
+    ok: 'select',
+  };
+
+  const coverageTargets = [
+    { id: 'up', label: 'Up' },
+    { id: 'down', label: 'Down' },
+    { id: 'left', label: 'Left' },
+    { id: 'right', label: 'Right' },
+    { id: 'select', label: 'Select' },
+    { id: 'back', label: 'Back' },
+  ];
+
+  const coverageIds = coverageTargets.map((entry) => entry.id);
+  const coverageIdSet = new Set(coverageIds);
+
+  let eventCount = 0;
+  const logEl = document.getElementById('log');
+  const lastKeyEl = document.getElementById('last-key');
+  const counterEl = document.getElementById('counter');
+  const statusDot = document.getElementById('status-dot');
+  const statusText = document.getElementById('status-text');
+  const coverageGridEl = document.getElementById('coverage-grid');
+  const coverageSummaryEl = document.getElementById('coverage-summary');
+  const unknownPillsEl = document.getElementById('unknown-pills');
+  const clearLogEl = document.getElementById('clear-log');
+
+  const litTimers = {};
+  const seenCoverageKeys = new Set();
+  const unknownPillElements = {};
+
+  const normalizeKey = (raw) => {
+    const lower = String(raw).toLowerCase();
+    return keyAliases[lower] ?? lower;
+  };
+
+  const buildCoverageGrid = () => {
+    coverageGridEl.replaceChildren();
+    coverageTargets.forEach(({ id, label }) => {
+      const chip = document.createElement('div');
+      chip.className = 'coverage-chip';
+      chip.dataset.coverageKey = id;
+      chip.textContent = label;
+      coverageGridEl.appendChild(chip);
+    });
+    updateCoverageSummary();
+  };
+
+  const updateCoverageSummary = () => {
+    const matched = coverageIds.reduce((count, id) => {
+      return count + (seenCoverageKeys.has(id) ? 1 : 0);
+    }, 0);
+    coverageSummaryEl.textContent = `${matched} / ${coverageIds.length} mapped keys seen`;
+  };
+
+  const markCoverage = (key) => {
+    if (key.startsWith('code_')) {
+      if (!unknownPillElements[key]) {
+        const pill = document.createElement('div');
+        pill.className = 'key-pill captured-code';
+        pill.dataset.unknownCode = key;
+        pill.textContent = key;
+        unknownPillsEl.appendChild(pill);
+        unknownPillElements[key] = pill;
+      }
+      unknownPillElements[key].classList.add('lit');
+      setTimeout(() => {
+        unknownPillElements[key].classList.remove('lit');
+      }, 400);
+      return;
+    }
+    if (!coverageIdSet.has(key)) {
+      return;
+    }
+    seenCoverageKeys.add(key);
+    const chip = coverageGridEl.querySelector(`[data-coverage-key="${key}"]`);
+    if (chip) {
+      chip.classList.add('seen');
+    }
+    updateCoverageSummary();
+  };
+
+  const lightKey = (key) => {
+    const btn = document.querySelector(`.dpad-btn[data-key="${key}"]`);
+    if (btn) {
+      flashEl(btn);
+    }
+    const pill = document.querySelector(`.key-pill[data-key="${key}"]`);
+    if (pill) {
+      flashEl(pill);
+    }
+  };
+
+  const flashEl = (el) => {
+    const timerKey = el.dataset.key ?? el.dataset.coverageKey ?? el.dataset.unknownCode;
+    el.classList.add('lit');
+    clearTimeout(litTimers[timerKey]);
+    litTimers[timerKey] = setTimeout(() => {
+      el.classList.remove('lit');
+    }, 400);
+  };
+
+  const addLog = (displayKey, ts) => {
+    const dateValue = new Date(ts);
+    const time = dateValue.toTimeString().split(' ')[0];
+    const entry = document.createElement('div');
+    entry.className = 'log-entry new';
+    entry.innerHTML = `<span class="log-time">${time}</span><span class="log-key">${displayKey}</span><span class="log-raw">#${eventCount}</span>`;
+    logEl.prepend(entry);
+    setTimeout(() => entry.classList.remove('new'), 600);
+    while (logEl.children.length > 60) {
+      logEl.removeChild(logEl.lastChild);
+    }
+  };
+
+  const clearLog = () => {
+    logEl.innerHTML = '<div class="log-entry"><span class="log-time">--:--:--</span><span class="log-key" style="color:var(--text-dim)">log cleared</span></div>';
+    eventCount = 0;
+    counterEl.textContent = '0 events';
+    seenCoverageKeys.clear();
+    unknownPillsEl.replaceChildren();
+    Object.keys(unknownPillElements).forEach((code) => {
+      delete unknownPillElements[code];
+    });
+    coverageGridEl.querySelectorAll('.coverage-chip').forEach((chip) => {
+      chip.classList.remove('seen');
+    });
+    updateCoverageSummary();
+  };
+
+  const handleKey = (rawKey, ts) => {
+    const key = normalizeKey(rawKey);
+    eventCount++;
+    lightKey(key);
+    markCoverage(rawKey.startsWith('code_') ? rawKey : key);
+    const displayKey = rawKey.startsWith('code_') ? rawKey : key;
+    addLog(displayKey, ts);
+    lastKeyEl.classList.remove('flash');
+    void lastKeyEl.offsetWidth;
+    lastKeyEl.textContent = displayKey;
+    lastKeyEl.classList.add('flash');
+    counterEl.textContent = `${eventCount} event${eventCount !== 1 ? 's' : ''}`;
+  };
+
+  const keyboardCodeToAppKey = {
+    ArrowUp: 'up',
+    ArrowDown: 'down',
+    ArrowLeft: 'left',
+    ArrowRight: 'right',
+    Enter: 'select',
+    Delete: 'back',
+    Backspace: 'back',
+  };
+
+  const attachLocalKeyboardSimulator = () => {
+    window.addEventListener('keydown', (keydownEvent) => {
+      if (keydownEvent.repeat) {
+        return;
+      }
+      const targetTag = keydownEvent.target?.tagName?.toLowerCase() ?? '';
+      if (targetTag === 'input' || targetTag === 'textarea' || keydownEvent.target?.isContentEditable) {
+        return;
+      }
+      const appKey = keyboardCodeToAppKey[keydownEvent.code];
+      if (!appKey) {
+        return;
+      }
+      keydownEvent.preventDefault();
+      handleKey(appKey, Date.now());
+    });
+  };
+
+  buildCoverageGrid();
+  clearLogEl.addEventListener('click', clearLog);
+  attachLocalKeyboardSimulator();
+
+  startRemoteKeyWebSocket({
+    locationLike: window.location,
+    onRemoteKey: ({ key, ts }) => {
+      handleKey(key, ts);
+    },
+    onConnectionChange: ({ phase, url }) => {
+      if (phase === 'open') {
+        statusDot.className = 'connected';
+        statusText.textContent = `connected · ${url}`;
+        return;
+      }
+      if (phase === 'error') {
+        statusDot.className = 'error';
+        statusText.textContent = 'connection error';
+        return;
+      }
+      if (phase === 'close') {
+        statusDot.className = 'error';
+        statusText.textContent = 'disconnected · retrying in 3s...';
+      }
+    },
+  });
+</script>
+</body>
+</html>
